@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>London Radius Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--panel:rgba(255,255,255,.94);--ink:#14232b;--mute:#5d737f;--line:#d3dfe5;--field:#f1f5f7;--acc:#d6246e}
+@media (prefers-color-scheme:dark){:root{--panel:rgba(18,33,42,.94);--ink:#e6eef2;--mute:#8aa1ad;--line:#26404f;--field:#0d1a22;--acc:#ff5c9a}
+.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.9)}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:15px/1.4 Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#dfe7ea}
+#map{position:absolute;inset:0}
+#sheet{position:absolute;z-index:1000;left:0;right:0;bottom:0;padding:6px 14px calc(14px + env(safe-area-inset-bottom,0px));background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:16px 16px 0 0;box-shadow:0 -4px 24px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:10px;max-height:70%;overflow:auto}
+@media (min-width:700px){#sheet{left:16px;right:auto;top:calc(16px + env(safe-area-inset-top,0px));bottom:auto;width:350px;border-radius:14px;padding-bottom:14px;box-shadow:0 4px 24px rgba(0,0,0,.2)}}
+#grab{align-self:center;width:44px;height:20px;padding:0;border:0;background:none;cursor:pointer}
+#grab::after{content:"";display:block;width:36px;height:4px;border-radius:2px;background:var(--line);margin:8px auto 0}
+#sheet.min>*:not(#grab){display:none}
+h1{font-size:18px;font-weight:800;margin:0}
+.row{display:flex;gap:8px;align-items:flex-end}
+label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mute);flex:1;min-width:0}
+input,select,button{font:inherit}
+input,select{font-size:15px;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:9px;padding:8px 10px;width:100%;min-width:0}
+input[type=range]{padding:0;accent-color:var(--acc);border:0;background:none}
+button{color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:9px;padding:0 12px;height:38px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+button.go{background:var(--acc);border-color:var(--acc);color:#fff}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#sf{display:flex;gap:8px}
+#res{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+#res button{width:100%;height:auto;padding:9px 10px;border:0;border-radius:0;text-align:left;white-space:normal;font-weight:400;font-size:13px;background:none}
+#res li+li{border-top:1px solid var(--line)}
+.seg{display:flex}
+.seg button{border-radius:0;height:38px}
+.seg button:first-child{border-radius:9px 0 0 9px}
+.seg button:last-child{border-radius:0 9px 9px 0;border-left:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+#chips{display:flex;gap:6px;flex-wrap:wrap}
+#chips button{height:30px;padding:0 10px;border-radius:15px;font-weight:400}
+#stats{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:8px 0}
+#stats div{display:flex;flex-direction:column;padding-left:8px;border-left:1px solid var(--line)}
+#stats div:first-child{border-left:0;padding-left:0}
+#stats span{font-size:11px;color:var(--mute)}
+#stats b{font-size:14px;font-weight:800}
+#msg{font-size:12px;color:var(--mute);min-height:1em}
+.pin{width:22px;height:22px;border-radius:50%;background:var(--acc);border:3px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.45)}
+.leaflet-container{font-family:inherit}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<section id="sheet" aria-label="Radius controls">
+  <button id="grab" type="button" aria-label="Show or hide controls"></button>
+  <h1>London radius map</h1>
+  <form id="sf">
+    <input id="q" type="search" placeholder="Search a place, postcode or address" autocomplete="off" aria-label="Search">
+    <button class="go" type="submit">Search</button>
+  </form>
+  <ul id="res" hidden></ul>
+  <div class="row">
+    <label>Radius<input id="rad" type="number" min="0.1" step="any" inputmode="decimal"></label>
+    <div class="seg" role="group" aria-label="Unit"><button id="ukm" type="button">km</button><button id="umi" type="button">mi</button></div>
+  </div>
+  <input id="sl" type="range" min="0" max="600" aria-label="Radius slider">
+  <div id="chips"></div>
+  <div id="stats">
+    <div><span>Radius</span><b id="vr"></b></div>
+    <div><span>Area</span><b id="va"></b></div>
+    <div><span>Walk</span><b id="vw"></b></div>
+    <div><span>Cycle</span><b id="vc"></b></div>
+  </div>
+  <select id="pl" aria-label="Jump to a landmark"></select>
+  <div class="row"><button id="loc" type="button">Use my location</button><button id="share" type="button">Copy link</button></div>
+  <div id="msg" role="status"></div>
+</section>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const KM=1.609344,$=id=>document.getElementById(id);
+const P=[["Trafalgar Square",51.508,-0.1281],["Tower Bridge",51.5055,-0.0754],["Heathrow Airport",51.47,-0.4543],["Canary Wharf",51.5054,-0.0235],["Wembley Stadium",51.556,-0.2796],["Greenwich",51.4826,-0.0077],["Richmond Park",51.4425,-0.275]];
+const S={lat:51.5074,lng:-0.1278,r:5,u:"km"};
+try{const h=location.hash.slice(1).split(",").map(Number);if(h.length>=3&&h.slice(0,3).every(isFinite)&&h[2]>0){S.lat=h[0];S.lng=h[1];S.r=Math.min(1000,h[2]);S.u=location.hash.endsWith("mi")?"mi":"km"}}catch(_){}
+const acc=()=>getComputedStyle(document.documentElement).getPropertyValue("--acc").trim();
+const map=L.map("map",{zoomControl:false}).setView([S.lat,S.lng],12);
+L.control.zoom({position:"topright"}).addTo(map);
+map.attributionControl.setPosition("topright");
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors"}).addTo(map);
+const circle=L.circle([S.lat,S.lng],{radius:S.r*1000,color:acc(),weight:2,fillOpacity:.12}).addTo(map);
+const mk=L.marker([S.lat,S.lng],{draggable:true,icon:L.divIcon({className:"",html:"<div class=\"pin\"></div>",iconSize:[22,22],iconAnchor:[11,11]})}).addTo(map);
+const f=n=>n.toLocaleString("en-GB",{maximumFractionDigits:n<10?2:0});
+const tm=h=>{const m=Math.max(1,Math.round(h*60));return m<90?m+" min":Math.floor(m/60)+" h "+m%60+" min"};
+const mi=()=>S.u==="mi"?KM:1;
+function say(t){$("msg").textContent=t}
+function upd(fit,keep){
+  const ll=[S.lat,S.lng],a=S.r/6371,ar=2*Math.PI*6371*6371*(1-Math.cos(a));
+  circle.setLatLng(ll);circle.setRadius(S.r*1000);mk.setLatLng(ll);
+  if(!keep)$("rad").value=+(S.r/mi()).toPrecision(4);
+  $("sl").value=Math.round(200*Math.log10(Math.max(S.r,.1)/.1));
+  $("vr").textContent=S.u==="mi"?f(S.r/KM)+" mi":f(S.r)+" km";
+  $("va").textContent=S.u==="mi"?f(ar/KM/KM)+" mi²":f(ar)+" km²";
+  $("vw").textContent=tm(S.r/5);$("vc").textContent=tm(S.r/15);
+  $("ukm").setAttribute("aria-pressed",S.u==="km");$("umi").setAttribute("aria-pressed",S.u==="mi");
+  const c=$("chips");c.replaceChildren();
+  [1,2,5,10,25].forEach(v=>{const b=document.createElement("button");b.type="button";b.textContent=v+" "+S.u;b.onclick=()=>{S.r=v*mi();upd(true)};c.appendChild(b)});
+  try{history.replaceState(null,"","#"+[S.lat.toFixed(5),S.lng.toFixed(5),+S.r.toPrecision(4),S.u].join(","))}catch(_){}
+  if(fit){const wide=innerWidth>=700,sh=$("sheet");map.fitBounds(circle.getBounds(),{paddingTopLeft:[wide?390:30,50],paddingBottomRight:[30,wide?30:sh.offsetHeight+30]})}
+}
+map.on("click",e=>{S.lat=e.latlng.lat;S.lng=e.latlng.lng;$("res").hidden=true;upd(false)});
+mk.on("drag",()=>circle.setLatLng(mk.getLatLng()));
+mk.on("dragend",()=>{const p=mk.getLatLng();S.lat=p.lat;S.lng=p.lng;upd(false)});
+$("rad").oninput=()=>{const x=parseFloat($("rad").value);if(x>0){S.r=Math.min(1000,x*mi());upd(false,true)}};
+$("rad").onchange=()=>upd(true);
+$("sl").oninput=()=>{S.r=.1*Math.pow(10,$("sl").value/200);upd(false)};
+$("sl").onchange=()=>upd(true);
+$("ukm").onclick=()=>{S.u="km";upd(false)};
+$("umi").onclick=()=>{S.u="mi";upd(false)};
+P.unshift(["Jump to a London landmark"]);
+P.forEach((p,i)=>{const o=document.createElement("option");o.value=i;o.textContent=p[0];$("pl").appendChild(o)});
+$("pl").onchange=e=>{const p=P[e.target.value];if(p[1]!=null){S.lat=p[1];S.lng=p[2];upd(true)}};
+function showRes(j){
+  const ul=$("res");ul.replaceChildren();
+  if(!j.length){say("Couldn’t find that place. Try a postcode or a landmark.");ul.hidden=true;return}
+  say("");
+  j.forEach(x=>{const li=document.createElement("li"),b=document.createElement("button");b.type="button";b.textContent=x.display_name;b.onclick=()=>{S.lat=+x.lat;S.lng=+x.lon;ul.hidden=true;upd(true)};li.appendChild(b);ul.appendChild(li)});
+  ul.hidden=false;
+}
+$("sf").onsubmit=async e=>{
+  e.preventDefault();const q=$("q").value.trim();if(!q)return;say("Searching…");
+  try{const r=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&viewbox=-0.6,51.75,0.4,51.25&q="+encodeURIComponent(q));if(!r.ok)throw 0;showRes(await r.json())}
+  catch(_){say("Search is unavailable right now. Tap the map to place the pin instead.")}
+};
+$("loc").onclick=()=>{
+  if(!navigator.geolocation){say("Location is not available in this browser.");return}
+  say("Finding you…");
+  navigator.geolocation.getCurrentPosition(p=>{S.lat=p.coords.latitude;S.lng=p.coords.longitude;say("");upd(true)},()=>say("Couldn’t get your location. Check the browser’s location permission."),{timeout:10000});
+};
+$("share").onclick=async()=>{try{await navigator.clipboard.writeText(location.href);say("Link copied.")}catch(_){say("Copy the address from your browser to share this view.")}};
+$("grab").onclick=()=>$("sheet").classList.toggle("min");
+try{matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>circle.setStyle({color:acc()}))}catch(_){}
+upd(true);
+</script>
+</body>
+</html>
